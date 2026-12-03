@@ -184,7 +184,7 @@ docker compose -f docker/docker-compose.yml up --build --abort-on-container-exit
 
 Optional settings: `CELERY_BROKER_URL` (default `pyamqp://guest@localhost//`), `MAZE_MP_START_METHOD` (`spawn`, `forkserver` or `fork`), `MPIEXEC` and `MPIEXEC_FLAGS`.
 
-The suite has 159 tests (unit, Hypothesis property, regression, integration with real MPI ranks and a real Celery worker, and README command tests), at 96.28% coverage on Linux CI. On the Windows CI runner 10 of the 155 tests skip, because MPI and RabbitMQ are not installed there.
+The suite has 159 tests (unit, Hypothesis property, regression, integration with real MPI ranks and a real Celery worker, and README command tests), at 96.28% coverage on Linux CI. The Windows CI runner collects 155 of them, and 10 of those skip because MPI and RabbitMQ are not installed there.
 
 ## Repo structure
 
