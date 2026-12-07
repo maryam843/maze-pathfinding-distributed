@@ -1,4 +1,4 @@
-# Maze pathfinding, sequential and distributed
+# Maze Pathfinding, Sequential and Distributed
 [![CI](https://github.com/maryam843/maze-pathfinding-distributed/actions/workflows/ci.yml/badge.svg)](https://github.com/maryam843/maze-pathfinding-distributed/actions/workflows/ci.yml)
 
 Four maze strategies (right-hand and left-hand wall followers, BFS and A*) run one after another and in parallel with multiprocessing, MPI and Celery on RabbitMQ, with a measurement of what the parallel runs actually buy.
