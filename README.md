@@ -1,14 +1,13 @@
 # Maze Pathfinding, Sequential and Distributed
 [![CI](https://github.com/maryam843/maze-pathfinding-distributed/actions/workflows/ci.yml/badge.svg)](https://github.com/maryam843/maze-pathfinding-distributed/actions/workflows/ci.yml)
 
-Four maze strategies (right-hand and left-hand wall followers, BFS and A*) run one after another and in parallel with multiprocessing, MPI and Celery on RabbitMQ, with a measurement of what the parallel runs actually buy.
+Running work in parallel sounds faster, but start-up costs can cancel the gain on small jobs. This project solves mazes with four strategies (two wall followers, BFS and A*), runs them one after another and in parallel with multiprocessing, MPI and Celery, and measures what the parallel runs actually buy.
 
 ## Key results
 
-- On the 48 x 62 static maze BFS and A* both find the shortest route, **127 moves**, against 1,279 for the right-hand wall follower (90.1% fewer) and 1,201 for the left-hand one.
-- A* expands **739 cells against 1,224 for BFS** on the static maze (39.6% fewer). On 40 seeded random mazes, which have no loops, the saving is only 8% to 18% on average.
-- On the small static maze **every parallel back end is slower than one process**: 6.70 ms sequential against 17.28 ms (Celery), 69.11 ms (multiprocessing) and 551.36 ms (MPI). Start-up costs more than the search.
-- On one 300 x 300 maze Celery was 1.77x and multiprocessing 1.21x faster than sequential, and MPI was 0.29x (slower). This is one maze, 5 repeats, one 4-core machine, with the Celery workers already running.
+- **Shortest route:** BFS and A* find the 127-move route through the static maze, against 1,279 moves for the supplied right-hand wall follower.
+- **A* does less work:** it expands 739 cells against 1,224 for BFS on the static maze.
+- **Parallel is slower on small mazes:** every parallel back end was slower than one process on the static maze, because start-up costs more than the search.
 
 ![A* finding the 127-move route through the static maze, drawn cell by cell](figures/astar_static.gif)
 
@@ -16,26 +15,27 @@ Four maze strategies (right-hand and left-hand wall followers, BFS and A*) run o
 
 ## Data
 
-There is no external dataset and nothing to download. Every maze is made by code in [`src/maze_runner/maze.py`](src/maze_runner/maze.py):
-
-- **Static maze:** a fixed 48 x 62 grid (1,560 open cells) with the entrance at (row 0, col 11) and the exit at (row 47, col 13). It has loops, so wall following is far from the shortest route. The pattern was supplied with the original exercise.
-- **Random mazes:** carved depth-first with a seeded random number generator, so each one can be rebuilt exactly. The benchmark uses sizes 10, 30, 50 and 80 with seeds 0 to 9 (40 mazes), plus one 300 x 300 maze (seed 0) for the parallel runs. These mazes have no loops, so there is exactly one route between two cells.
-
-The benchmark output (6 CSV files and `summary.json`) is committed in [`results/`](results/) together with the machine and library versions that produced it.
+- No external dataset: every maze is made in code ([`src/maze_runner/maze.py`](src/maze_runner/maze.py)).
+- A fixed static maze supplied with the original exercise, plus seeded random mazes that can be rebuilt exactly.
 
 ## Approach
 
-1. Turn every maze into one immutable `MazeProblem`. The supplied game stores positions as (x, y) while grids are indexed [row][col], so one helper (`to_row_col`) does the conversion in one place.
-2. Solve it with four strategies: the supplied right-hand wall follower as the baseline, a left-hand variant (the same explorer with its two turns swapped), BFS, and A* with the Manhattan distance.
-3. Check every returned route: it starts at the entrance, ends at the exit, uses only open cells and moves one cell at a time.
-4. Count moves (route length), nodes expanded (cells taken off the queue for BFS and A*, distinct cells visited for the wall followers) and backtracks.
-5. Time the search only, with `time.perf_counter` and no drawing, 5 repeats, mean and sample standard deviation.
-6. Run the same four jobs sequentially, in a process pool of 4, over 4 MPI ranks (rank 0 broadcasts the maze and gathers results) and through 4 Celery worker processes. Every worker gets the same maze and a different strategy, and reports a fingerprint of the maze it solved, so the back ends can be compared fairly.
-7. Write all results fresh on every run (never appended) and check the README tables against them in CI.
+1. Turned every maze into one shared problem format and solved it with four strategies.
+2. Checked every returned route: it must start at the entrance, end at the exit and use only open cells.
+3. Counted moves and cells expanded, and timed the search only, over 5 repeats.
+4. Ran the same four jobs sequentially, in a process pool, over MPI and through Celery workers, checking that every back end solved the same maze.
+5. Wrote fresh results on every run, and CI checks the tables in this README against them.
 
-## Results
+## Limitations
 
-Static maze, all strategies against the right-hand baseline (`results/static_maze.csv`, `results/summary.json`):
+- The parallel timings rest on one large maze and one 4-core machine, so they change from machine to machine.
+- The four parallel jobs are uneven, so the slowest one sets the finish time; this is not a parallel search.
+- "Distributed" here means separate processes and a broker on one host, not a cluster.
+
+<details>
+<summary>Full results</summary>
+
+Static maze (`results/static_maze.csv`, `results/summary.json`):
 
 <!-- claims:static -->
 | Strategy | Moves | Nodes expanded | Backtracks | Time ms (mean ± sd, 5 runs) |
@@ -45,11 +45,6 @@ Static maze, all strategies against the right-hand baseline (`results/static_maz
 | BFS | 127 | 1,224 | - | 1.38 ± 0.07 |
 | A* | 127 | 739 | - | 1.29 ± 0.07 |
 <!-- /claims -->
-
-The supplied explorer never backtracks: its backtracking check can never trigger, which a test in `tests/test_maze_explorer.py` shows. Results were made by `python scripts/run_benchmarks.py` on a 4-core Linux cloud machine (Intel Xeon, 15.7 GB RAM, Python 3.12.3, Open MPI 4.1.6). `scripts/check_readme_claims.py` fails CI if any table in this README stops matching `results/summary.json`.
-
-<details>
-<summary>Random mazes, sequential vs parallel, and moves per back end</summary>
 
 <!-- claims:headline -->
 | Static maze | Moves |
@@ -92,7 +87,7 @@ Random mazes, 10 seeded mazes per size:
 | 80 | 10 | 0.916 ± 0.086 |
 <!-- /claims -->
 
-Sequential vs parallel, wall time for all four strategies. "Work phase only" leaves out start-up (`pool.map` for multiprocessing, barrier to gather inside the MPI job). The Celery workers were already running, so its total has no start-up.
+Sequential vs parallel, wall time for all four strategies:
 
 <!-- claims:backends -->
 | Maze | Backend | Total wall ms (mean ± sd) | Work phase only ms | Repeats |
@@ -107,7 +102,7 @@ Sequential vs parallel, wall time for all four strategies. "Work phase only" lea
 | random-300-seed0 | Celery (4 worker processes) | 117.47 ± 17.04 | - | 5 |
 <!-- /claims -->
 
-Every back end returns identical move counts, which shows they all solved the same maze:
+Every back end returns identical move counts:
 
 <!-- claims:backend_moves -->
 | Maze | Strategy | sequential | multiprocessing | mpi | celery |
@@ -122,16 +117,9 @@ Every back end returns identical move counts, which shows they all solved the sa
 | random-300-seed0 | A* | 3,422 | 3,422 | 3,422 | 3,422 |
 <!-- /claims -->
 
-Figures: [moves per strategy](figures/static_moves.png), [nodes expanded by BFS and A*](figures/nodes_vs_size.png), [back end wall times](figures/backends.png).
+Checked in CI by `scripts/check_readme_claims.py`. Figures are in [`figures/`](figures/).
 
 </details>
-
-## Limitations
-
-- The speed-up figures rest on one 300 x 300 maze, 5 repeats and one 4-core cloud machine. Millisecond timings change from machine to machine; move and node counts do not.
-- The parallel runs are four uneven jobs, so the slowest one (the right-hand follower) sets the finish time. This measures start-up and imbalance, not a parallel search, and "distributed" here means separate processes and a broker on one host, not a cluster.
-- The mazes are small, unweighted and mostly loop-free, which leaves A* little room to save work. On the 300 x 300 maze A* is slower than BFS in wall time even though it expands fewer cells.
-- Timings are mean and sample standard deviation of 5 repeats, with no significance test. The Docker image covers Celery only, not MPI.
 
 ## How to run
 
